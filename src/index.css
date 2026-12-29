@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --color-cream-50: #faf7f2;
+  --color-cream-100: #f3ede3;
+  --color-cream-200: #e7dfd2;
+  --color-brass-400: #d19a4f;
+  --color-brass-500: #b87e33;
+  --color-brass-600: #996523;
+  --color-espresso-900: #1c1917;
+  --color-espresso-800: #292524;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #faf7f2;
+    color: #1c1917;
+    overflow-x: hidden;
+  }
+
+  h1, h2, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.soft-card {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(184, 126, 51, 0.16);
+  box-shadow:
+    0 20px 50px -24px rgba(28, 25, 23, 0.14),
+    0 4px 16px -6px rgba(28, 25, 23, 0.06);
+}
+
+.brass-gradient-text {
+  background: linear-gradient(135deg, #9a6420 0%, #c88d42 50%, #8f5b1a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #231f1d 0%, #151210 100%);
+  color: #faf7f2;
+  box-shadow: 0 14px 30px -12px rgba(28, 25, 23, 0.45);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.35s ease;
+}
+
+.primary-button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 38px -12px rgba(28, 25, 23, 0.52);
+  background: linear-gradient(135deg, #2f2926 0%, #1a1614 100%);
+}
+
+.primary-button:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.brass-button {
+  background: linear-gradient(135deg, #c98f43 0%, #b3782c 100%);
+  color: #ffffff;
+  box-shadow: 0 14px 30px -10px rgba(184, 126, 51, 0.45);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.3s ease;
+}
+
+.brass-button:hover {
+  filter: brightness(1.05);
+  transform: translateY(-2px);
+  box-shadow: 0 18px 36px -10px rgba(184, 126, 51, 0.55);
+}
+
+.brass-button:active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* Subtle classic barber pole animated ribbon */
+@keyframes barberSlide {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 48px 0;
+  }
+}
+
+.barber-ribbon {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #b93830 0px,
+    #b93830 8px,
+    #faf7f2 8px,
+    #faf7f2 16px,
+    #1f3a5f 16px,
+    #1f3a5f 24px,
+    #faf7f2 24px,
+    #faf7f2 32px
+  );
+  background-size: 48px 48px;
+  animation: barberSlide 4s linear infinite;
+}
+
+/* Smooth warm scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f3ede3;
+}
+::-webkit-scrollbar-thumb {
+  background: #d5c7b4;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b87e33;
+}
