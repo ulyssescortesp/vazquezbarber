@@ -11,7 +11,11 @@ import {
   execute,
   isUniqueViolation,
   generateCode,
-  generateTimeSlotsForDate,
+  getScheduleForDate,
+  getSlotMinutes,
+  getBusinessHours,
+  timeToMinutes,
+  SLOT_MINUTE_OPTIONS,
 } from './db.js';
 import { createToken, requireAdmin, verifyPassword, hashPassword } from './auth.js';
 
@@ -19,8 +23,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+const DAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_IMAGE_CHARS = 2_500_000;
+
 app.use(cors());
-app.use(express.json());
+// Product photos are sent as compressed base64, so allow larger JSON bodies
+app.use(express.json({ limit: '3mb' }));
 
 function getLocalDateString(date = new Date()) {
   const y = date.getFullYear();
@@ -30,7 +39,97 @@ function getLocalDateString(date = new Date()) {
 }
 
 function isValidDateStr(str) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(str);
+  return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str);
+}
+
+async function getPublicSchedule() {
+  const [slotMinutes, hours, closed] = await Promise.all([
+    getSlotMinutes(),
+    getBusinessHours(),
+    queryAll(
+      'SELECT closed_date, reason FROM closed_dates WHERE closed_date >= ? ORDER BY closed_date ASC',
+      [getLocalDateString()]
+    ),
+  ]);
+  return {
+    slot_minutes: slotMinutes,
+    hours,
+    closed_dates: closed.map((c) => ({ date: c.closed_date, reason: c.reason || '' })),
+  };
+}
+
+// Stored data-URL images are served from their own cacheable endpoint to keep /api/products small
+async function listProducts() {
+  const rows = await queryAll(
+    `SELECT id, slug, name, description, price, category, sort_order, image_version,
+       CASE WHEN image_url LIKE 'data:%' THEN '' ELSE image_url END AS image_url,
+       CASE WHEN image_url LIKE 'data:%' THEN 1 ELSE 0 END AS has_data_image
+     FROM products ORDER BY sort_order ASC, id ASC`
+  );
+  return rows.map(({ has_data_image, ...p }) => ({
+    ...p,
+    image_url: Number(has_data_image)
+      ? `/api/products/${p.id}/image?v=${p.image_version}`
+      : p.image_url,
+  }));
+}
+
+function validateImage(image) {
+  const value = String(image).trim();
+  if (value.startsWith('data:image/')) {
+    if (value.length > MAX_IMAGE_CHARS) {
+      return 'La imagen es demasiado grande. Usa una foto más pequeña.';
+    }
+    if (!/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+      return 'Formato de imagen no válido. Usa JPG, PNG o WEBP.';
+    }
+    return null;
+  }
+  if (/^https?:\/\/\S+$/i.test(value) && value.length <= 2000) {
+    return null;
+  }
+  return 'Sube una foto o pega un enlace de imagen que empiece con https://';
+}
+
+function parseProductInput(body, { requireImage }) {
+  const name = String(body?.name || '').trim();
+  const description = String(body?.description || '').trim();
+  const category = String(body?.category || '').trim();
+  const price = Number(body?.price);
+
+  if (!name || name.length > 80) {
+    return { error: 'El nombre es obligatorio (máximo 80 caracteres).' };
+  }
+  if (!description || description.length > 400) {
+    return { error: 'La descripción es obligatoria (máximo 400 caracteres).' };
+  }
+  if (!category || category.length > 40) {
+    return { error: 'La categoría es obligatoria (máximo 40 caracteres).' };
+  }
+  if (!Number.isInteger(price) || price < 0 || price > 100000) {
+    return { error: 'El precio debe ser un número entero en pesos.' };
+  }
+
+  let image;
+  if (body?.image) {
+    const imageError = validateImage(body.image);
+    if (imageError) return { error: imageError };
+    image = String(body.image).trim();
+  } else if (requireImage) {
+    return { error: 'Agrega una imagen del producto.' };
+  }
+
+  return { value: { name, description, category, price, image } };
+}
+
+function slugify(text) {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50);
 }
 
 // Health check
@@ -49,14 +148,39 @@ app.get('/api/services', async (req, res) => {
   }
 });
 
-// Public: List the 8 shop products
+// Public: List shop products
 app.get('/api/products', async (req, res) => {
   try {
-    const products = await queryAll('SELECT * FROM products ORDER BY sort_order ASC');
-    res.json({ products });
+    res.json({ products: await listProducts() });
   } catch (err) {
     console.error('Error loading products:', err);
     res.status(500).json({ error: 'No se pudieron cargar los productos.' });
+  }
+});
+
+// Public: Product photo uploaded by the admin
+app.get('/api/products/:id/image', async (req, res) => {
+  try {
+    const row = await queryOne('SELECT image_url FROM products WHERE id = ?', [Number(req.params.id)]);
+    if (!row?.image_url) return res.status(404).end();
+    const match = /^data:(image\/[a-z+]+);base64,(.+)$/s.exec(row.image_url);
+    if (!match) return res.redirect(row.image_url);
+    res.set('Content-Type', match[1]);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(Buffer.from(match[2], 'base64'));
+  } catch (err) {
+    console.error('Error loading product image:', err);
+    res.status(500).end();
+  }
+});
+
+// Public: Weekly hours, slot interval and upcoming closed days
+app.get('/api/schedule', async (req, res) => {
+  try {
+    res.json(await getPublicSchedule());
+  } catch (err) {
+    console.error('Error loading schedule:', err);
+    res.status(500).json({ error: 'No se pudo cargar el horario.' });
   }
 });
 
@@ -72,6 +196,17 @@ app.post('/api/product-orders', async (req, res) => {
 
   if (!isValidDateStr(pickupDate)) {
     return res.status(400).json({ error: 'Fecha de recolección inválida.' });
+  }
+
+  if (pickupDate < getLocalDateString()) {
+    return res.status(400).json({ error: 'Elige un día de recolección a partir de hoy.' });
+  }
+
+  const pickupSchedule = await getScheduleForDate(pickupDate);
+  if (pickupSchedule.closed) {
+    return res.status(400).json({
+      error: 'La barbería está cerrada ese día. Elige otro día para recoger tu producto.',
+    });
   }
 
   const qty = Math.max(1, Math.min(10, Number(quantity) || 1));
@@ -110,7 +245,7 @@ app.post('/api/product-orders', async (req, res) => {
   }
 });
 
-// Public: Get available 30-minute slots for a specific date
+// Public: Get available slots for a specific date
 app.get('/api/slots', async (req, res) => {
   try {
     const dateStr = req.query.date || getLocalDateString();
@@ -118,7 +253,12 @@ app.get('/api/slots', async (req, res) => {
       return res.status(400).json({ error: 'Formato de fecha inválido. Usa YYYY-MM-DD.' });
     }
 
-    const allSlots = generateTimeSlotsForDate(dateStr);
+    const schedule = await getScheduleForDate(dateStr);
+    if (schedule.closed) {
+      return res.json({ date: dateStr, closed: true, reason: schedule.reason, slots: [] });
+    }
+
+    const allSlots = schedule.slots;
     const takenRows = await queryAll(
       `SELECT appointment_time, status FROM appointments
        WHERE appointment_date = ? AND status != 'cancelled'`,
@@ -144,7 +284,7 @@ app.get('/api/slots', async (req, res) => {
       };
     });
 
-    res.json({ date: dateStr, slots });
+    res.json({ date: dateStr, closed: false, reason: null, slots });
   } catch (err) {
     console.error('Error loading slots:', err);
     res.status(500).json({ error: 'No se pudieron cargar los horarios.' });
@@ -173,8 +313,11 @@ app.post('/api/appointments', async (req, res) => {
     return res.status(400).json({ error: 'Fecha inválida.' });
   }
 
-  const validSlots = generateTimeSlotsForDate(date);
-  if (!validSlots.includes(time)) {
+  const daySchedule = await getScheduleForDate(date);
+  if (daySchedule.closed) {
+    return res.status(400).json({ error: 'La barbería está cerrada ese día. Elige otra fecha.' });
+  }
+  if (!daySchedule.slots.includes(time)) {
     return res.status(400).json({ error: 'Horario fuera del horario de atención.' });
   }
 
@@ -402,10 +545,168 @@ app.patch('/api/admin/appointments/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// Admin: Block a 30-minute time slot
+// Admin: Save weekly hours and slot interval
+app.put('/api/admin/schedule', requireAdmin, async (req, res) => {
+  try {
+    const { hours, slot_minutes: slotMinutesInput } = req.body || {};
+    const interval = Number(slotMinutesInput);
+    if (!SLOT_MINUTE_OPTIONS.includes(interval)) {
+      return res.status(400).json({ error: 'Frecuencia de citas inválida.' });
+    }
+    if (!Array.isArray(hours) || hours.length !== 7) {
+      return res.status(400).json({ error: 'Debes enviar el horario de los 7 días.' });
+    }
+
+    const seen = new Set();
+    for (const h of hours) {
+      const day = Number(h?.day);
+      if (!Number.isInteger(day) || day < 0 || day > 6 || seen.has(day)) {
+        return res.status(400).json({ error: 'Horario inválido.' });
+      }
+      seen.add(day);
+      if (!TIME_RE.test(h.open_time || '') || !TIME_RE.test(h.close_time || '')) {
+        return res.status(400).json({ error: `Revisa las horas del ${DAY_NAMES[day]}.` });
+      }
+      if (h.is_open && timeToMinutes(h.close_time) - timeToMinutes(h.open_time) < interval) {
+        return res.status(400).json({
+          error: `El ${DAY_NAMES[day]} la hora de cierre debe ser al menos ${interval} minutos después de la apertura.`,
+        });
+      }
+    }
+
+    for (const h of hours) {
+      await execute(
+        `INSERT INTO business_hours (day, is_open, open_time, close_time) VALUES (?, ?, ?, ?)
+         ON CONFLICT (day) DO UPDATE SET is_open = excluded.is_open, open_time = excluded.open_time, close_time = excluded.close_time`,
+        [Number(h.day), h.is_open ? 1 : 0, h.open_time, h.close_time]
+      );
+    }
+    await execute(
+      `INSERT INTO settings (key, value) VALUES ('slot_minutes', ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      [String(interval)]
+    );
+
+    res.json(await getPublicSchedule());
+  } catch (err) {
+    console.error('Error saving schedule:', err);
+    res.status(500).json({ error: 'No se pudo guardar el horario.' });
+  }
+});
+
+// Admin: Close a whole day (no bookings allowed)
+app.post('/api/admin/closed-dates', requireAdmin, async (req, res) => {
+  try {
+    const { date, reason = '' } = req.body || {};
+    if (!isValidDateStr(date)) {
+      return res.status(400).json({ error: 'Selecciona una fecha válida.' });
+    }
+    if (date < getLocalDateString()) {
+      return res.status(400).json({ error: 'No puedes cerrar un día que ya pasó.' });
+    }
+
+    await execute(
+      `INSERT INTO closed_dates (closed_date, reason) VALUES (?, ?)
+       ON CONFLICT (closed_date) DO UPDATE SET reason = excluded.reason`,
+      [date, String(reason).trim().slice(0, 120)]
+    );
+    const existing = await queryOne(
+      "SELECT COUNT(*) AS count FROM appointments WHERE appointment_date = ? AND status = 'confirmed'",
+      [date]
+    );
+
+    res.status(201).json({
+      ...(await getPublicSchedule()),
+      existing_appointments: Number(existing?.count || 0),
+    });
+  } catch (err) {
+    console.error('Error closing date:', err);
+    res.status(500).json({ error: 'No se pudo cerrar el día.' });
+  }
+});
+
+// Admin: Reopen a closed day
+app.delete('/api/admin/closed-dates/:date', requireAdmin, async (req, res) => {
+  try {
+    await execute('DELETE FROM closed_dates WHERE closed_date = ?', [req.params.date]);
+    res.json(await getPublicSchedule());
+  } catch (err) {
+    console.error('Error reopening date:', err);
+    res.status(500).json({ error: 'No se pudo reabrir el día.' });
+  }
+});
+
+// Admin: Create a shop product
+app.post('/api/admin/products', requireAdmin, async (req, res) => {
+  const parsed = parseProductInput(req.body, { requireImage: true });
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const { name, description, category, price, image } = parsed.value;
+
+  try {
+    const slug = `${slugify(name) || 'producto'}-${generateCode('P').slice(2).toLowerCase()}`;
+    const maxRow = await queryOne('SELECT COALESCE(MAX(sort_order), 0) AS max FROM products');
+    await execute(
+      `INSERT INTO products (slug, name, description, price, category, image_url, sort_order, image_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      [slug, name, description, price, category, image, Number(maxRow?.max || 0) + 1]
+    );
+    const created = await queryOne('SELECT id FROM products WHERE slug = ?', [slug]);
+    res.status(201).json({ id: created?.id });
+  } catch (err) {
+    console.error('Error creating product:', err);
+    res.status(500).json({ error: 'No se pudo guardar el producto.' });
+  }
+});
+
+// Admin: Update a shop product (image is optional; omitted keeps the current one)
+app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const parsed = parseProductInput(req.body, { requireImage: false });
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const { name, description, category, price, image } = parsed.value;
+
+  try {
+    const info = image
+      ? await execute(
+          `UPDATE products SET name = ?, description = ?, price = ?, category = ?, image_url = ?,
+             image_version = image_version + 1
+           WHERE id = ?`,
+          [name, description, price, category, image, id]
+        )
+      : await execute(
+          'UPDATE products SET name = ?, description = ?, price = ?, category = ? WHERE id = ?',
+          [name, description, price, category, id]
+        );
+    if (info.changes === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    res.json({ id });
+  } catch (err) {
+    console.error('Error updating product:', err);
+    res.status(500).json({ error: 'No se pudo actualizar el producto.' });
+  }
+});
+
+// Admin: Delete a shop product (past orders keep their product name)
+app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await execute('UPDATE product_orders SET product_id = NULL WHERE product_id = ?', [id]);
+    const info = await execute('DELETE FROM products WHERE id = ?', [id]);
+    if (info.changes === 0) {
+      return res.status(404).json({ error: 'Producto no encontrado.' });
+    }
+    res.json({ deleted: true });
+  } catch (err) {
+    console.error('Error deleting product:', err);
+    res.status(500).json({ error: 'No se pudo eliminar el producto.' });
+  }
+});
+
+// Admin: Block a single time slot
 app.post('/api/admin/block-slot', requireAdmin, async (req, res) => {
   const { date, time, reason = 'Horario bloqueado por el barbero' } = req.body || {};
-  if (!date || !time || !isValidDateStr(date)) {
+  if (!isValidDateStr(date) || !TIME_RE.test(time || '')) {
     return res.status(400).json({ error: 'Fecha y horario requeridos.' });
   }
 
@@ -415,7 +716,7 @@ app.post('/api/admin/block-slot', requireAdmin, async (req, res) => {
       `INSERT INTO appointments
         (booking_code, service_id, service_name, price, products_json, products_total, client_name, client_phone, notes, appointment_date, appointment_time, status)
        VALUES (?, NULL, 'Horario Bloqueado', 0, '[]', 0, 'Administrador', '-', ?, ?, ?, 'blocked')`,
-      [code, reason.trim(), date, time]
+      [code, String(reason).trim(), date, time]
     );
 
     const record = await queryOne('SELECT * FROM appointments WHERE booking_code = ?', [code]);

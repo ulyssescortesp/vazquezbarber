@@ -45,12 +45,12 @@ export default function Navbar({
         className="origin-left absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#C88D42] via-[#1C1917] to-[#C88D42]"
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
         {/* Brand with Original VB Heritage Crest */}
-        <a href="#inicio" className="flex items-center gap-3 group">
-          <BarberLogo className="w-11 h-11 drop-shadow-sm group-hover:scale-105 transition-transform duration-500 ease-out shrink-0" />
-          <div>
-            <span className="font-display text-2xl font-bold tracking-wide text-[#1C1917] block leading-none">
+        <a href="#inicio" className="flex items-center gap-2 sm:gap-3 group min-w-0">
+          <BarberLogo className="w-9 h-9 sm:w-11 sm:h-11 drop-shadow-sm group-hover:scale-105 transition-transform duration-500 ease-out shrink-0" />
+          <div className="min-w-0">
+            <span className="font-display text-xl sm:text-2xl font-bold tracking-wide text-[#1C1917] block leading-none">
               Vazquez<span className="brass-gradient-text">Barber</span>
             </span>
           </div>
@@ -77,13 +77,13 @@ export default function Navbar({
               className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-[#996523] border border-[#C88D42]/40 bg-[#C88D42]/10 hover:bg-[#C88D42]/20 transition-colors duration-300 cursor-pointer"
             >
               <ShieldCheck className="w-4 h-4" />
-              Panel Dueño
+              Panel Admin
             </button>
           ) : (
             <button
               onClick={onOpenAdmin}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-[#78716C] hover:text-[#1C1917] hover:bg-[#E7DFD2]/60 transition-colors duration-300 cursor-pointer"
-              title="Acceso exclusivo para el dueño"
+              title="Panel de Administración"
             >
               <ShieldCheck className="w-4 h-4" />
               Admin
@@ -100,11 +100,12 @@ export default function Navbar({
         </div>
 
         {/* Mobile menu toggle */}
-        <div className="flex md:hidden items-center gap-2">
+        <div className="flex md:hidden items-center gap-1.5 shrink-0">
           <button
             onClick={() => onOpenBooking(null)}
-            className="primary-button px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer"
+            className="primary-button min-w-[6.25rem] px-5 min-[380px]:px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
+            <Calendar className="hidden min-[380px]:block w-4 h-4 text-[#E5B873]" />
             Reservar
           </button>
           <button
@@ -151,7 +152,7 @@ export default function Navbar({
                 className="flex items-center gap-2 py-2.5 px-3 rounded-xl text-sm font-semibold text-[#996523] bg-[#C88D42]/12 border border-[#C88D42]/30 cursor-pointer"
               >
                 <ShieldCheck className="w-4 h-4" />
-                {isAdminLoggedIn ? 'Ir al Panel de Dueño' : 'Acceso Administrador (Dueño)'}
+                Panel de Administración
               </button>
             </div>
           </motion.div>

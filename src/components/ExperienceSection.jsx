@@ -1,12 +1,19 @@
 import { motion } from 'framer-motion';
 import { Clock, Smartphone, Award, MapPin } from 'lucide-react';
+import { groupHoursForDisplay } from '../utils/schedule.js';
+import { formatLongSpanishDate } from '../utils/dateFormat.js';
 
 const SMOOTH_EASE = [0.22, 1, 0.36, 1];
+
+const FALLBACK_HOURS = [
+  { label: 'Lunes a Sábado', value: '9:00 AM - 8:00 PM', closed: false },
+  { label: 'Domingo', value: '10:00 AM - 3:00 PM', closed: false },
+];
 
 const HIGHLIGHTS = [
   {
     icon: Clock,
-    title: 'Puntualidad cada 30 min',
+    title: 'Puntualidad en cada cita',
     desc: 'Nuestro calendario bloquea tu horario al instante para que llegues directo al sillón sin esperas.',
   },
   {
@@ -21,7 +28,11 @@ const HIGHLIGHTS = [
   },
 ];
 
-export default function ExperienceSection({ onOpenBooking }) {
+export default function ExperienceSection({ onOpenBooking, schedule = null }) {
+  const hourRows = schedule?.hours?.length ? groupHoursForDisplay(schedule.hours) : FALLBACK_HOURS;
+  const slotMinutes = schedule?.slot_minutes || 30;
+  const upcomingClosed = (schedule?.closed_dates || []).slice(0, 3);
+
   return (
     <section id="experiencia" className="py-20 sm:py-24 relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -66,7 +77,7 @@ export default function ExperienceSection({ onOpenBooking }) {
               Te esperamos en VazquezBarber
             </h2>
             <p className="text-[#57534E] text-sm sm:text-base max-w-xl leading-relaxed">
-              Atendemos con cita previa en intervalos de 30 minutos para dedicarte el tiempo
+              Atendemos con cita previa en intervalos de {slotMinutes} minutos para dedicarte el tiempo
               y la calidad que merece tu estilo.
             </p>
             <div className="flex items-center gap-2 text-sm text-[#292524] font-medium pt-1">
@@ -76,18 +87,32 @@ export default function ExperienceSection({ onOpenBooking }) {
           </div>
 
           <div className="lg:col-span-5 bg-[#FAF7F2] rounded-2xl p-5 sm:p-6 border border-[#E7DFD2] space-y-3">
-            <div className="flex items-center justify-between text-sm py-2 border-b border-[#EAE2D6]">
-              <span className="text-[#57534E] font-medium">Lunes a Sábado</span>
-              <span className="text-[#1C1917] font-bold">9:00 AM – 8:00 PM</span>
-            </div>
-            <div className="flex items-center justify-between text-sm py-2 border-b border-[#EAE2D6]">
-              <span className="text-[#57534E] font-medium">Domingos</span>
-              <span className="text-[#1C1917] font-bold">10:00 AM – 3:00 PM</span>
-            </div>
+            {hourRows.map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between gap-3 text-sm py-2 border-b border-[#EAE2D6]"
+              >
+                <span className="text-[#57534E] font-medium">{row.label}</span>
+                <span className={row.closed ? 'text-[#A8A29E] font-semibold' : 'text-[#1C1917] font-bold'}>
+                  {row.value}
+                </span>
+              </div>
+            ))}
             <div className="flex items-center justify-between text-sm py-2">
               <span className="text-[#57534E] font-medium">Frecuencia de citas</span>
-              <span className="text-[#996523] font-bold">Cada 30 minutos</span>
+              <span className="text-[#996523] font-bold">Cada {slotMinutes} minutos</span>
             </div>
+            {upcomingClosed.length > 0 && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 space-y-0.5">
+                <p className="font-bold">Días cerrados próximos</p>
+                {upcomingClosed.map((c) => (
+                  <p key={c.date}>
+                    {formatLongSpanishDate(c.date)}
+                    {c.reason ? ` - ${c.reason}` : ''}
+                  </p>
+                ))}
+              </div>
+            )}
 
             <button
               onClick={() => onOpenBooking(null)}

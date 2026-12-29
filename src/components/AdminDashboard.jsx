@@ -17,6 +17,7 @@ import {
   RotateCcw,
   ShoppingBag,
   PackageCheck,
+  Package,
 } from 'lucide-react';
 import { api } from '../api.js';
 import {
@@ -26,6 +27,8 @@ import {
   formatPrice,
 } from '../utils/dateFormat.js';
 import BarberLogo from './BarberLogo.jsx';
+import AdminScheduleTab from './AdminScheduleTab.jsx';
+import AdminProductsTab from './AdminProductsTab.jsx';
 
 const STATUS_BADGE = {
   confirmed: { label: 'Confirmada', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -41,9 +44,15 @@ const ORDER_STATUS_BADGE = {
   cancelled: { label: 'Cancelado', cls: 'bg-red-50 text-red-700 border-red-200' },
 };
 
-export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
+export default function AdminDashboard({
+  admin,
+  onBackToSite,
+  onLogout,
+  onProductsChanged,
+  onScheduleChanged,
+}) {
   const todayStr = toLocalDateString();
-  const [activeTab, setActiveTab] = useState('appointments'); // 'appointments' | 'orders'
+  const [activeTab, setActiveTab] = useState('appointments'); // 'appointments' | 'orders' | 'schedule' | 'products'
 
   const [dateFilter, setDateFilter] = useState('upcoming');
   const [customDate, setCustomDate] = useState(todayStr);
@@ -174,11 +183,26 @@ export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
     }
   }
 
-  const blockTimeOptions = [];
-  for (let h = 9; h < 20; h++) {
-    blockTimeOptions.push(`${String(h).padStart(2, '0')}:00`);
-    blockTimeOptions.push(`${String(h).padStart(2, '0')}:30`);
-  }
+  const [blockTimeOptions, setBlockTimeOptions] = useState([]);
+  const [blockDayClosed, setBlockDayClosed] = useState(false);
+
+  useEffect(() => {
+    if (!showBlockPanel || !blockDate) return;
+    let active = true;
+    api
+      .getSlots(blockDate)
+      .then((data) => {
+        if (!active) return;
+        const options = (data.slots || []).filter((s) => s.available).map((s) => s.time);
+        setBlockDayClosed(Boolean(data.closed));
+        setBlockTimeOptions(options);
+        setBlockTime((prev) => (options.includes(prev) ? prev : options[0] || ''));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [showBlockPanel, blockDate]);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#1C1917] pb-16">
@@ -319,10 +343,10 @@ export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
         </div>
 
         {/* Main Section Switcher: Citas vs Pedidos Tienda */}
-        <div className="flex items-center gap-2 border-b border-[#E7DFD2] pb-3">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 border-b border-[#E7DFD2] pb-3 [&>button]:justify-center">
           <button
             onClick={() => setActiveTab('appointments')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+            className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
               activeTab === 'appointments'
                 ? 'bg-[#1C1917] text-[#FAF7F2] shadow-sm'
                 : 'bg-white text-[#57534E] border border-[#E7DFD2] hover:border-[#C88D42]'
@@ -333,14 +357,38 @@ export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
           </button>
           <button
             onClick={() => setActiveTab('orders')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+            className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
               activeTab === 'orders'
                 ? 'bg-[#1C1917] text-[#FAF7F2] shadow-sm'
                 : 'bg-white text-[#57534E] border border-[#E7DFD2] hover:border-[#C88D42]'
             }`}
           >
             <ShoppingBag className="w-4 h-4" />
-            Pedidos Tienda ({productOrders.length})
+            <span>
+              Pedidos<span className="hidden sm:inline"> Tienda</span> ({productOrders.length})
+            </span>
+          </button>
+          <button
+            onClick={() => setActiveTab('schedule')}
+            className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+              activeTab === 'schedule'
+                ? 'bg-[#1C1917] text-[#FAF7F2] shadow-sm'
+                : 'bg-white text-[#57534E] border border-[#E7DFD2] hover:border-[#C88D42]'
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            Horarios
+          </button>
+          <button
+            onClick={() => setActiveTab('products')}
+            className={`shrink-0 flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer ${
+              activeTab === 'products'
+                ? 'bg-[#1C1917] text-[#FAF7F2] shadow-sm'
+                : 'bg-white text-[#57534E] border border-[#E7DFD2] hover:border-[#C88D42]'
+            }`}
+          >
+            <Package className="w-4 h-4" />
+            Productos
           </button>
         </div>
 
@@ -444,13 +492,19 @@ export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
                   </div>
                   <div>
                     <label className="text-xs text-[#57534E] font-medium block mb-1">
-                      Horario (30 min)
+                      Horario
                     </label>
                     <select
                       value={blockTime}
                       onChange={(e) => setBlockTime(e.target.value)}
+                      disabled={blockTimeOptions.length === 0}
                       className="w-full px-3 py-2 rounded-xl bg-white border border-[#E2D6C3] text-sm text-[#1C1917]"
                     >
+                      {blockTimeOptions.length === 0 && (
+                        <option value="">
+                          {blockDayClosed ? 'Día cerrado' : 'Sin horarios libres'}
+                        </option>
+                      )}
                       {blockTimeOptions.map((t) => (
                         <option key={t} value={t}>
                           {formatTime12h(t)}
@@ -622,6 +676,10 @@ export default function AdminDashboard({ admin, onBackToSite, onLogout }) {
               )}
             </div>
           </>
+        ) : activeTab === 'schedule' ? (
+          <AdminScheduleTab onChanged={onScheduleChanged} />
+        ) : activeTab === 'products' ? (
+          <AdminProductsTab onChanged={onProductsChanged} />
         ) : (
           /* Pedidos Tienda (Pickup Product Orders) */
           <div className="space-y-3">

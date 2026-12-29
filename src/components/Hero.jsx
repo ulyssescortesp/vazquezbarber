@@ -8,7 +8,7 @@ import BarberLogo from './BarberLogo.jsx';
 
 const SMOOTH_EASE = [0.22, 1, 0.36, 1];
 
-export default function Hero({ onOpenBooking }) {
+export default function Hero({ onOpenBooking, slotMinutes = 30 }) {
   const [nextSlots, setNextSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(true);
   const todayStr = toLocalDateString();
@@ -52,7 +52,7 @@ export default function Hero({ onOpenBooking }) {
               className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-white/85 border border-[#E2D6C3] text-[#8C5B20] text-xs sm:text-sm font-semibold shadow-sm"
             >
               <span className="barber-ribbon w-2 h-4 rounded-full inline-block" />
-              Barbería Moderna • Citas cada 30 minutos
+              Barbería Moderna • Citas cada {slotMinutes} minutos
             </motion.div>
 
             <motion.h1
@@ -76,7 +76,7 @@ export default function Hero({ onOpenBooking }) {
             >
               En <strong className="text-[#1C1917]">VazquezBarber</strong> unimos la
               tradición de la barbería clásica con un ambiente luminoso y moderno. Reserva tu
-              turno de 30 minutos directo desde tu celular, sin necesidad de crear cuenta.
+              turno directo desde tu celular, sin necesidad de crear cuenta.
             </motion.p>
 
             <motion.div
@@ -116,7 +116,7 @@ export default function Hero({ onOpenBooking }) {
                 <p className="text-xs text-[#78716C] mt-0.5">Clientes satisfechos</p>
               </div>
               <div>
-                <div className="text-[#1C1917] font-bold text-xl sm:text-2xl">30 min</div>
+                <div className="text-[#1C1917] font-bold text-xl sm:text-2xl">{slotMinutes} min</div>
                 <p className="text-xs text-[#78716C] mt-0.5">Turnos puntuales</p>
               </div>
               <div>

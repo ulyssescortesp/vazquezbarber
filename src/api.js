@@ -103,4 +103,41 @@ export const api = {
       method: 'DELETE',
       auth: true,
     }),
+
+  getSchedule: () => request('/api/schedule'),
+  adminSaveSchedule: (payload) =>
+    request('/api/admin/schedule', {
+      method: 'PUT',
+      auth: true,
+      body: JSON.stringify(payload),
+    }),
+  adminCloseDate: (date, reason) =>
+    request('/api/admin/closed-dates', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify({ date, reason }),
+    }),
+  adminReopenDate: (date) =>
+    request(`/api/admin/closed-dates/${encodeURIComponent(date)}`, {
+      method: 'DELETE',
+      auth: true,
+    }),
+
+  adminCreateProduct: (payload) =>
+    request('/api/admin/products', {
+      method: 'POST',
+      auth: true,
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateProduct: (id, payload) =>
+    request(`/api/admin/products/${id}`, {
+      method: 'PUT',
+      auth: true,
+      body: JSON.stringify(payload),
+    }),
+  adminDeleteProduct: (id) =>
+    request(`/api/admin/products/${id}`, {
+      method: 'DELETE',
+      auth: true,
+    }),
 };

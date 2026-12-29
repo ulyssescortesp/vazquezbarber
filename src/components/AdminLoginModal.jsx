@@ -58,11 +58,10 @@ export default function AdminLoginModal({ isOpen, onClose, onLoginSuccess }) {
             </div>
 
             <h3 className="font-display text-3xl font-bold text-[#1C1917]">
-              Acceso del Dueño
+              Panel de Administración
             </h3>
             <p className="text-sm text-[#57534E] mt-1.5">
-              Inicia sesión para ver y administrar todas las citas de VazquezBarber. Los
-              clientes no necesitan cuenta.
+              Inicia sesión para administrar citas, horarios y productos.
             </p>
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">

@@ -35,6 +35,24 @@ export default function App() {
   const [adminUser, setAdminUser] = useState(null);
   const [view, setView] = useState('public'); // 'public' | 'admin'
 
+  const [schedule, setSchedule] = useState(null);
+  const slotMinutes = schedule?.slot_minutes || 30;
+
+  function loadProducts() {
+    return api
+      .getProducts()
+      .then((data) => setProducts(data.products || []))
+      .catch((err) => console.error('Error loading products:', err))
+      .finally(() => setLoadingProducts(false));
+  }
+
+  function loadSchedule() {
+    return api
+      .getSchedule()
+      .then((data) => setSchedule(data))
+      .catch((err) => console.error('Error loading schedule:', err));
+  }
+
   useEffect(() => {
     api
       .getServices()
@@ -42,11 +60,8 @@ export default function App() {
       .catch((err) => console.error('Error loading services:', err))
       .finally(() => setLoadingServices(false));
 
-    api
-      .getProducts()
-      .then((data) => setProducts(data.products || []))
-      .catch((err) => console.error('Error loading products:', err))
-      .finally(() => setLoadingProducts(false));
+    loadProducts();
+    loadSchedule();
   }, []);
 
   useEffect(() => {
@@ -82,6 +97,8 @@ export default function App() {
         admin={adminUser}
         onBackToSite={() => setView('public')}
         onLogout={handleAdminLogout}
+        onProductsChanged={loadProducts}
+        onScheduleChanged={loadSchedule}
       />
     );
   }
@@ -100,7 +117,7 @@ export default function App() {
       />
 
       <main className="relative z-20">
-        <Hero onOpenBooking={openBooking} />
+        <Hero onOpenBooking={openBooking} slotMinutes={slotMinutes} />
         <ServicesSection
           services={services}
           loading={loadingServices}
@@ -112,7 +129,7 @@ export default function App() {
           onSelectProduct={(prod) => setSelectedShopProduct(prod)}
         />
         <GallerySection />
-        <ExperienceSection onOpenBooking={openBooking} />
+        <ExperienceSection onOpenBooking={openBooking} schedule={schedule} />
       </main>
 
       <Footer
@@ -126,6 +143,7 @@ export default function App() {
         onClose={() => setBookingModal((prev) => ({ ...prev, open: false }))}
         services={services}
         products={products}
+        schedule={schedule}
         initialService={bookingModal.service}
         initialDate={bookingModal.date}
         initialTime={bookingModal.time}
@@ -133,6 +151,7 @@ export default function App() {
 
       <ProductOrderModal
         product={selectedShopProduct}
+        schedule={schedule}
         onClose={() => setSelectedShopProduct(null)}
       />
 

@@ -178,6 +178,20 @@ const INITIAL_PRODUCTS = [
   ],
 ];
 
+// [day (0 = Sunday), is_open, open_time, close_time]
+const DEFAULT_HOURS = [
+  [0, 1, '10:00', '15:00'],
+  [1, 1, '09:00', '20:00'],
+  [2, 1, '09:00', '20:00'],
+  [3, 1, '09:00', '20:00'],
+  [4, 1, '09:00', '20:00'],
+  [5, 1, '09:00', '20:00'],
+  [6, 1, '09:00', '20:00'],
+];
+
+export const SLOT_MINUTE_OPTIONS = [30, 45, 60];
+const DEFAULT_SLOT_MINUTES = 30;
+
 export async function initDb() {
   if (isPostgres) {
     await pgPool.query(`
@@ -200,7 +214,28 @@ export async function initDb() {
         price INTEGER NOT NULL,
         category TEXT NOT NULL,
         image_url TEXT NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        image_version INTEGER NOT NULL DEFAULT 1
+      );
+
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS image_version INTEGER NOT NULL DEFAULT 1;
+
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS business_hours (
+        day INTEGER PRIMARY KEY,
+        is_open INTEGER NOT NULL DEFAULT 1,
+        open_time TEXT NOT NULL,
+        close_time TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS closed_dates (
+        closed_date TEXT PRIMARY KEY,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
 
       CREATE TABLE IF NOT EXISTS appointments (
@@ -271,7 +306,26 @@ export async function initDb() {
         price INTEGER NOT NULL,
         category TEXT NOT NULL,
         image_url TEXT NOT NULL,
-        sort_order INTEGER NOT NULL DEFAULT 0
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        image_version INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS business_hours (
+        day INTEGER PRIMARY KEY,
+        is_open INTEGER NOT NULL DEFAULT 1,
+        open_time TEXT NOT NULL,
+        close_time TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS closed_dates (
+        closed_date TEXT PRIMARY KEY,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
       );
 
       CREATE TABLE IF NOT EXISTS appointments (
@@ -329,6 +383,11 @@ export async function initDb() {
     if (!cols.includes('products_total')) {
       sqliteDb.exec('ALTER TABLE appointments ADD COLUMN products_total INTEGER NOT NULL DEFAULT 0;');
     }
+
+    const productCols = sqliteDb.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+    if (!productCols.includes('image_version')) {
+      sqliteDb.exec('ALTER TABLE products ADD COLUMN image_version INTEGER NOT NULL DEFAULT 1;');
+    }
   }
 
   // Seed 4 services
@@ -343,17 +402,38 @@ export async function initDb() {
     }
   }
 
-  // Seed 8 barbershop products
-  const productRow = await queryOne('SELECT COUNT(*) AS count FROM products');
-  if (Number(productRow?.count || 0) === 0) {
-    for (const p of INITIAL_PRODUCTS) {
+  // Seed the starter products only once, so products the admin deletes never come back
+  const seededFlag = await queryOne("SELECT value FROM settings WHERE key = 'products_seeded'");
+  if (!seededFlag) {
+    const productRow = await queryOne('SELECT COUNT(*) AS count FROM products');
+    if (Number(productRow?.count || 0) === 0) {
+      for (const p of INITIAL_PRODUCTS) {
+        await execute(
+          `INSERT INTO products (slug, name, description, price, category, image_url, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          p
+        );
+      }
+    }
+    await execute(
+      "INSERT INTO settings (key, value) VALUES ('products_seeded', '1') ON CONFLICT (key) DO NOTHING"
+    );
+  }
+
+  // Seed default weekly hours and slot interval
+  const hoursRow = await queryOne('SELECT COUNT(*) AS count FROM business_hours');
+  if (Number(hoursRow?.count || 0) === 0) {
+    for (const h of DEFAULT_HOURS) {
       await execute(
-        `INSERT INTO products (slug, name, description, price, category, image_url, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        p
+        'INSERT INTO business_hours (day, is_open, open_time, close_time) VALUES (?, ?, ?, ?)',
+        h
       );
     }
   }
+  await execute(
+    "INSERT INTO settings (key, value) VALUES ('slot_minutes', ?) ON CONFLICT (key) DO NOTHING",
+    [String(DEFAULT_SLOT_MINUTES)]
+  );
 
   // Seed default admin account
   const adminRow = await queryOne('SELECT COUNT(*) AS count FROM admins');
@@ -367,23 +447,58 @@ export async function initDb() {
   }
 }
 
-export function generateTimeSlotsForDate(dateStr) {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const dateObj = new Date(year, month - 1, day);
-  const dayOfWeek = dateObj.getDay();
+export function timeToMinutes(time) {
+  const [h, m] = time.split(':').map(Number);
+  return h * 60 + m;
+}
 
-  const startHour = dayOfWeek === 0 ? 10 : 9;
-  const endHour = dayOfWeek === 0 ? 15 : 20;
+function minutesToTime(total) {
+  const hh = String(Math.floor(total / 60)).padStart(2, '0');
+  const mm = String(total % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
-  const slots = [];
-  for (let hour = startHour; hour < endHour; hour++) {
-    for (const minute of [0, 30]) {
-      const hh = String(hour).padStart(2, '0');
-      const mm = String(minute).padStart(2, '0');
-      slots.push(`${hh}:${mm}`);
-    }
+export async function getSlotMinutes() {
+  const row = await queryOne("SELECT value FROM settings WHERE key = 'slot_minutes'");
+  const value = Number(row?.value);
+  return SLOT_MINUTE_OPTIONS.includes(value) ? value : DEFAULT_SLOT_MINUTES;
+}
+
+export async function getBusinessHours() {
+  const rows = await queryAll(
+    'SELECT day, is_open, open_time, close_time FROM business_hours ORDER BY day ASC'
+  );
+  return rows.map((r) => ({
+    day: Number(r.day),
+    is_open: Boolean(Number(r.is_open)),
+    open_time: r.open_time,
+    close_time: r.close_time,
+  }));
+}
+
+export async function getScheduleForDate(dateStr) {
+  const closedRow = await queryOne('SELECT reason FROM closed_dates WHERE closed_date = ?', [dateStr]);
+  if (closedRow) {
+    return { closed: true, reason: closedRow.reason || 'Cerrado', slots: [] };
   }
-  return slots;
+
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const dayOfWeek = new Date(year, month - 1, day).getDay();
+  const hours = await queryOne(
+    'SELECT is_open, open_time, close_time FROM business_hours WHERE day = ?',
+    [dayOfWeek]
+  );
+  if (!hours || !Number(hours.is_open)) {
+    return { closed: true, reason: 'Cerrado', slots: [] };
+  }
+
+  const interval = await getSlotMinutes();
+  const end = timeToMinutes(hours.close_time);
+  const slots = [];
+  for (let t = timeToMinutes(hours.open_time); t + interval <= end; t += interval) {
+    slots.push(minutesToTime(t));
+  }
+  return { closed: false, reason: null, slots };
 }
 
 export function generateCode(prefix = 'VB') {

@@ -15,9 +15,12 @@ import {
 } from 'lucide-react';
 import { api } from '../api.js';
 import { getNextDays, formatLongSpanishDate, formatPrice } from '../utils/dateFormat.js';
+import { getClosedDateInfo } from '../utils/schedule.js';
 
-export default function ProductOrderModal({ product, onClose }) {
+export default function ProductOrderModal({ product, schedule = null, onClose }) {
   const days = useMemo(() => getNextDays(14), []);
+  const firstOpenDate =
+    days.find((d) => !getClosedDateInfo(schedule, d.dateStr))?.dateStr || days[0].dateStr;
   const [quantity, setQuantity] = useState(1);
   const [pickupDate, setPickupDate] = useState(days[0].dateStr);
   const [clientName, setClientName] = useState('');
@@ -31,17 +34,23 @@ export default function ProductOrderModal({ product, onClose }) {
   useEffect(() => {
     if (!product) return;
     setQuantity(1);
-    setPickupDate(days[0].dateStr);
+    setPickupDate(firstOpenDate);
     setError('');
     setConfirmedOrder(null);
     setMessage('');
   }, [product, days]);
+
+  const pickupClosed = Boolean(getClosedDateInfo(schedule, pickupDate));
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
     if (!clientName.trim() || !clientPhone.trim()) {
       setError('Ingresa tu nombre y teléfono para avisarte cuando esté listo.');
+      return;
+    }
+    if (pickupClosed) {
+      setError('La barbería está cerrada ese día. Elige otra fecha para recoger.');
       return;
     }
 
@@ -208,6 +217,11 @@ export default function ProductOrderModal({ product, onClose }) {
                       onChange={(e) => e.target.value && setPickupDate(e.target.value)}
                       className="w-full px-4 py-3 rounded-xl bg-white border border-[#E2D6C3] text-sm text-[#1C1917] focus:outline-none focus:border-[#B87E33]"
                     />
+                    {pickupClosed && (
+                      <p className="text-xs text-amber-700 mt-1.5">
+                        La barbería está cerrada ese día. Elige otra fecha para recoger.
+                      </p>
+                    )}
                   </div>
 
                   {/* Customer Info & Message to Admin */}

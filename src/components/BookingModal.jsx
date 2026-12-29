@@ -22,12 +22,14 @@ import {
   formatTime12h,
   formatPrice,
 } from '../utils/dateFormat.js';
+import { getClosedDateInfo } from '../utils/schedule.js';
 
 export default function BookingModal({
   isOpen,
   onClose,
   services,
   products = [],
+  schedule = null,
   initialService,
   initialDate,
   initialTime,
@@ -38,6 +40,10 @@ export default function BookingModal({
   const [selectedTime, setSelectedTime] = useState('');
   const [slots, setSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [dayClosed, setDayClosed] = useState(null);
+  const slotMinutes = schedule?.slot_minutes || 30;
+  const firstOpenDate =
+    days.find((d) => !getClosedDateInfo(schedule, d.dateStr))?.dateStr || days[0].dateStr;
 
   // Subtle optional product add-ons
   const [showAddons, setShowAddons] = useState(false);
@@ -56,7 +62,7 @@ export default function BookingModal({
     setError('');
     setConfirmedBooking(null);
     setSelectedServiceId(initialService?.id || services[0]?.id || null);
-    setSelectedDate(initialDate || days[0].dateStr);
+    setSelectedDate(initialDate || firstOpenDate);
     setSelectedTime(initialTime || '');
     setSelectedProductIds([]);
     setShowAddons(false);
@@ -74,6 +80,7 @@ export default function BookingModal({
         if (!active) return;
         const fetched = data.slots || [];
         setSlots(fetched);
+        setDayClosed(data.closed ? { reason: data.reason || 'Cerrado' } : null);
         setSelectedTime((prev) => {
           if (prev && fetched.some((s) => s.time === prev && s.available)) {
             return prev;
@@ -122,7 +129,7 @@ export default function BookingModal({
       return;
     }
     if (!selectedTime) {
-      setError('Por favor selecciona un horario disponible de 30 minutos.');
+      setError('Por favor selecciona un horario disponible.');
       return;
     }
     if (!clientName.trim() || !clientPhone.trim()) {
@@ -192,7 +199,7 @@ export default function BookingModal({
                 <p className="text-xs text-[#78716C] mt-1">
                   {confirmedBooking
                     ? 'Tu lugar quedó apartado en VazquezBarber'
-                    : 'Sin cuenta necesaria • Turnos cada 30 minutos'}
+                    : `Sin cuenta necesaria • Turnos cada ${slotMinutes} minutos`}
                 </p>
               </div>
               <button
@@ -345,29 +352,35 @@ export default function BookingModal({
                     <div className="flex gap-2 overflow-x-auto pb-2">
                       {days.map((d) => {
                         const active = d.dateStr === selectedDate;
+                        const closed = Boolean(getClosedDateInfo(schedule, d.dateStr));
                         return (
                           <button
                             type="button"
                             key={d.dateStr}
+                            disabled={closed}
                             onClick={() => setSelectedDate(d.dateStr)}
-                            className={`shrink-0 w-16 py-2.5 rounded-2xl border flex flex-col items-center justify-center transition-all duration-300 cursor-pointer ${
-                              active
-                                ? 'bg-[#1C1917] text-[#FAF7F2] border-[#1C1917] font-bold shadow-md'
-                                : 'bg-white text-[#292524] border-[#E7DFD2] hover:border-[#B87E33]'
+                            className={`shrink-0 w-16 py-2.5 rounded-2xl border flex flex-col items-center justify-center transition-all duration-300 ${
+                              closed
+                                ? 'bg-[#F3EDE3]/60 text-[#B8AFA3] border-[#EAE2D6] cursor-not-allowed'
+                                : active
+                                ? 'bg-[#1C1917] text-[#FAF7F2] border-[#1C1917] font-bold shadow-md cursor-pointer'
+                                : 'bg-white text-[#292524] border-[#E7DFD2] hover:border-[#B87E33] cursor-pointer'
                             }`}
                           >
                             <span className="text-[10px] uppercase tracking-wider opacity-75">
                               {d.isToday ? 'Hoy' : d.weekdayShort}
                             </span>
                             <span className="text-lg font-bold leading-tight">{d.dayNum}</span>
-                            <span className="text-[10px] uppercase opacity-70">{d.monthShort}</span>
+                            <span className="text-[10px] uppercase opacity-70">
+                              {closed ? 'Cerrado' : d.monthShort}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
                   </div>
 
-                  {/* Step 3: 30-Minute Slots */}
+                  {/* Step 3: Time Slots */}
                   <div>
                     <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#996523] mb-3">
                       <Clock className="w-3.5 h-3.5" />
@@ -380,6 +393,20 @@ export default function BookingModal({
                           <div key={i} className="h-10 rounded-xl bg-[#EFE8DC] animate-pulse" />
                         ))}
                       </div>
+                    ) : dayClosed ? (
+                      <div className="rounded-2xl border border-[#E7DFD2] bg-[#F3EDE3]/60 px-4 py-5 text-center">
+                        <p className="text-sm font-semibold text-[#1C1917]">
+                          La barbería está cerrada este día
+                        </p>
+                        <p className="text-xs text-[#78716C] mt-1">
+                          {dayClosed.reason && dayClosed.reason !== 'Cerrado'
+                            ? `${dayClosed.reason}. `
+                            : ''}
+                          Elige otra fecha para tu cita.
+                        </p>
+                      </div>
+                    ) : slots.length === 0 ? (
+                      <p className="text-sm text-[#78716C]">No hay horarios para este día.</p>
                     ) : (
                       <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-52 overflow-y-auto pr-1">
                         {slots.map((slot) => {

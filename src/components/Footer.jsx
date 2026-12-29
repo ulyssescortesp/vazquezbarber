@@ -21,7 +21,7 @@ export default function Footer({ onOpenAdmin, isAdminLoggedIn, onGoToAdminView }
           className="inline-flex items-center gap-1.5 text-xs font-medium text-[#78716C] hover:text-[#996523] transition-colors cursor-pointer"
         >
           <ShieldCheck className="w-3.5 h-3.5" />
-          {isAdminLoggedIn ? 'Panel de Administrador' : 'Acceso Dueño'}
+          Panel de Administración
         </button>
       </div>
     </footer>
