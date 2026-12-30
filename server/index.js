@@ -575,10 +575,16 @@ app.put('/api/admin/schedule', requireAdmin, async (req, res) => {
     }
 
     for (const h of hours) {
+      const rawBlocked = Array.isArray(h.blocked_times) ? h.blocked_times : [];
+      const blockedTimes = [...new Set(rawBlocked.filter((t) => TIME_RE.test(t || '')))].sort();
       await execute(
-        `INSERT INTO business_hours (day, is_open, open_time, close_time) VALUES (?, ?, ?, ?)
-         ON CONFLICT (day) DO UPDATE SET is_open = excluded.is_open, open_time = excluded.open_time, close_time = excluded.close_time`,
-        [Number(h.day), h.is_open ? 1 : 0, h.open_time, h.close_time]
+        `INSERT INTO business_hours (day, is_open, open_time, close_time, blocked_times_json) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (day) DO UPDATE SET
+           is_open = excluded.is_open,
+           open_time = excluded.open_time,
+           close_time = excluded.close_time,
+           blocked_times_json = excluded.blocked_times_json`,
+        [Number(h.day), h.is_open ? 1 : 0, h.open_time, h.close_time, JSON.stringify(blockedTimes)]
       );
     }
     await execute(

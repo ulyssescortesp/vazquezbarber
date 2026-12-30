@@ -229,8 +229,11 @@ export async function initDb() {
         day INTEGER PRIMARY KEY,
         is_open INTEGER NOT NULL DEFAULT 1,
         open_time TEXT NOT NULL,
-        close_time TEXT NOT NULL
+        close_time TEXT NOT NULL,
+        blocked_times_json TEXT NOT NULL DEFAULT '[]'
       );
+
+      ALTER TABLE business_hours ADD COLUMN IF NOT EXISTS blocked_times_json TEXT NOT NULL DEFAULT '[]';
 
       CREATE TABLE IF NOT EXISTS closed_dates (
         closed_date TEXT PRIMARY KEY,
@@ -319,7 +322,8 @@ export async function initDb() {
         day INTEGER PRIMARY KEY,
         is_open INTEGER NOT NULL DEFAULT 1,
         open_time TEXT NOT NULL,
-        close_time TEXT NOT NULL
+        close_time TEXT NOT NULL,
+        blocked_times_json TEXT NOT NULL DEFAULT '[]'
       );
 
       CREATE TABLE IF NOT EXISTS closed_dates (
@@ -387,6 +391,11 @@ export async function initDb() {
     const productCols = sqliteDb.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
     if (!productCols.includes('image_version')) {
       sqliteDb.exec('ALTER TABLE products ADD COLUMN image_version INTEGER NOT NULL DEFAULT 1;');
+    }
+
+    const hoursCols = sqliteDb.prepare('PRAGMA table_info(business_hours)').all().map((c) => c.name);
+    if (!hoursCols.includes('blocked_times_json')) {
+      sqliteDb.exec("ALTER TABLE business_hours ADD COLUMN blocked_times_json TEXT NOT NULL DEFAULT '[]';");
     }
   }
 
@@ -464,15 +473,25 @@ export async function getSlotMinutes() {
   return SLOT_MINUTE_OPTIONS.includes(value) ? value : DEFAULT_SLOT_MINUTES;
 }
 
+function parseBlockedTimes(jsonStr) {
+  try {
+    const arr = JSON.parse(jsonStr || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getBusinessHours() {
   const rows = await queryAll(
-    'SELECT day, is_open, open_time, close_time FROM business_hours ORDER BY day ASC'
+    'SELECT day, is_open, open_time, close_time, blocked_times_json FROM business_hours ORDER BY day ASC'
   );
   return rows.map((r) => ({
     day: Number(r.day),
     is_open: Boolean(Number(r.is_open)),
     open_time: r.open_time,
     close_time: r.close_time,
+    blocked_times: parseBlockedTimes(r.blocked_times_json),
   }));
 }
 
@@ -485,7 +504,7 @@ export async function getScheduleForDate(dateStr) {
   const [year, month, day] = dateStr.split('-').map(Number);
   const dayOfWeek = new Date(year, month - 1, day).getDay();
   const hours = await queryOne(
-    'SELECT is_open, open_time, close_time FROM business_hours WHERE day = ?',
+    'SELECT is_open, open_time, close_time, blocked_times_json FROM business_hours WHERE day = ?',
     [dayOfWeek]
   );
   if (!hours || !Number(hours.is_open)) {
@@ -494,9 +513,13 @@ export async function getScheduleForDate(dateStr) {
 
   const interval = await getSlotMinutes();
   const end = timeToMinutes(hours.close_time);
+  const blockedSet = new Set(parseBlockedTimes(hours.blocked_times_json));
   const slots = [];
   for (let t = timeToMinutes(hours.open_time); t + interval <= end; t += interval) {
-    slots.push(minutesToTime(t));
+    const timeStr = minutesToTime(t);
+    if (!blockedSet.has(timeStr)) {
+      slots.push(timeStr);
+    }
   }
   return { closed: false, reason: null, slots };
 }
